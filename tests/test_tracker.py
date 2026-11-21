@@ -1,142 +1,160 @@
 import json
-import hashlib
-import tempfile
-import unittest
-from pathlib import Path
-from unittest.mock import patch
+from datetime import datetime
 
 import pandas as pd
+import pytest
+import requests
 
-from scripts import track_predictions as tracker
-
-
-def slots():
-    return {col: f'{i:04d}' for i, col in enumerate(tracker.SLOT_COLS)}
-
-
-class TrackerRegressionTests(unittest.TestCase):
-    def test_corpus_hash_has_platform_independent_dates_and_newlines(self):
-        train = pd.DataFrame({'DrawDate': pd.to_datetime(['2026-01-01']),
-                              '1stPrizeNo': ['0001'], '2ndPrizeNo': ['0002'], '3rdPrizeNo': ['0003']})
-        canonical = b'DrawDate,1stPrizeNo,2ndPrizeNo,3rdPrizeNo\n2026-01-01,0001,0002,0003\n'
-        self.assertEqual(tracker.training_metadata(train)['corpus_sha256'], hashlib.sha256(canonical).hexdigest())
-
-    def test_invalid_draw_slots_do_not_turn_into_zero(self):
-        actual = tracker._draw_to_slots({'1stPrizeNo': None, '2ndPrizeNo': '', '3rdPrizeNo': '0'})
-        self.assertEqual(actual['1stPrizeNo'], '')
-        self.assertEqual(actual['2ndPrizeNo'], '')
-        self.assertEqual(actual['3rdPrizeNo'], '0000')
-
-    def test_cache_lookup_accepts_parsed_timestamps(self):
-        row = dict(slots(), DrawDate=pd.Timestamp('2026-10-28'))
-        actual = tracker.draw_from_local_cache(pd.DataFrame([row]), '20261028')
-        self.assertIsNotNone(actual)
-        self.assertEqual(actual['1stPrizeNo'], '0000')
-
-    def test_numeric_zero_from_live_adapter_is_a_valid_prize(self):
-        from data_sources.damacai import Damacai
-        source = Damacai(polite_sleep_seconds=0)
-        with patch.object(source, '_signed_link', return_value='https://example.invalid'), \
-             patch.object(source.session, 'get') as fetch:
-            fetch.return_value.json.return_value = {'p1': 0, 'p2': 1234, 'p3': 5678}
-            row = source.fetch_draw('20261028').to_row()
-        self.assertEqual(row['1stPrizeNo'], '0000')
-
-    def test_corrupt_ledger_is_not_silently_discarded(self):
-        with tempfile.TemporaryDirectory() as directory:
-            state_path = Path(directory) / 'state.json'
-            state_path.write_text('{broken', encoding='utf-8')
-            with patch.object(tracker, 'STATE_FILE', state_path):
-                with self.assertRaises(ValueError):
-                    tracker.load_state()
-
-    def test_offline_mode_does_not_fetch_a_pending_result(self):
-        state = {'pending': {'for_date': '20991028', 'picks': ['1234'], 'random_control': ['5678']}, 'history': []}
-        corpus = pd.DataFrame([dict(slots(), DrawDate=pd.Timestamp('2026-10-28'), Source='damacai')])
-        with patch.object(tracker, 'load_state', return_value=state), \
-             patch.object(tracker, 'load_corpus', return_value=corpus), \
-             patch.object(tracker, 'load_data_cache', return_value=None), \
-             patch.object(tracker, 'fetch_single_draw') as fetch, \
-             patch.object(tracker, 'render_log', return_value='dry-run'):
-            self.assertEqual(tracker.main(['--no-sync', '--dry-run']), 0)
-            fetch.assert_not_called()
-
-    def test_online_mode_never_fetches_a_future_pending_result(self):
-        pending = {'for_date': '20991028', 'picks': ['1234'], 'random_control': ['5678']}
-        state = {'pending': pending.copy(), 'history': []}
-        corpus = pd.DataFrame([dict(slots(), DrawDate=pd.Timestamp('2026-10-28'), Source='damacai')])
-        with patch.object(tracker, 'load_state', return_value=state), \
-             patch.object(tracker, 'load_corpus', return_value=corpus), \
-             patch.object(tracker, 'fetch_recent_draws', return_value={}), \
-             patch.object(tracker, 'fetch_single_draw') as fetch, \
-             patch.object(tracker, 'render_log', return_value='dry-run'):
-            tracker.main(['--dry-run'])
-        fetch.assert_not_called()
-        self.assertEqual(state['pending'], pending)
-
-    def test_corpus_uses_same_operator_and_newly_observed_draws(self):
-        state = {'history': [], 'observed_draws': {'20261028': slots()}}
-        with tempfile.TemporaryDirectory() as directory, patch.object(tracker, 'REPO_ROOT', Path(directory)):
-            df = tracker.load_corpus(state)
-        self.assertEqual(df['Source'].unique().tolist(), ['damacai'])
-        self.assertEqual(df['DrawDate'].max(), pd.Timestamp('2026-10-28'))
-
-    def test_replay_incorporates_only_earlier_observations(self):
-        recorded = []
-        draws = [{'for_date': d, 'slots': slots()} for d in ['20261001', '20261002', '20261003']]
-        seed = pd.DataFrame([dict(slots(), DrawDate=pd.Timestamp('2026-09-30'), Source='damacai')])
-        def fake_picks(train):
-            recorded.append(train['DrawDate'].tolist())
-            return ['1234'] * 10, ['frequency']
-        with patch.object(tracker, 'load_corpus', return_value=seed), \
-             patch.object(tracker, 'generate_picks', side_effect=fake_picks):
-            rows, skipped = tracker.walk_forward_replay(draws, state={})
-        self.assertFalse(skipped)
-        self.assertEqual([len(x) for x in recorded], [1, 2, 3])
-        for dates, row in zip(recorded, rows):
-            self.assertTrue(all(d < pd.Timestamp(row['for_date']) for d in dates))
-
-    def test_partial_result_does_not_resolve_the_published_prediction(self):
-        pending = {'for_date': '20261028', 'picks': ['1234'], 'random_control': ['5678']}
-        state = {'pending': pending.copy(), 'history': []}
-        corpus = pd.DataFrame([dict(slots(), DrawDate=pd.Timestamp('2026-10-27'), Source='damacai')])
-        with patch.object(tracker, 'load_state', return_value=state), \
-             patch.object(tracker, 'load_corpus', return_value=corpus), \
-             patch.object(tracker, 'fetch_recent_draws', return_value={'20261028': {'1stPrizeNo': '1234'}}), \
-             patch.object(tracker, 'render_log', return_value='dry-run'):
-            tracker.main(['--dry-run'])
-        self.assertEqual(state['pending'], pending)
-        self.assertEqual(state['history'], [])
-
-    def test_state_metadata_is_saved_when_markdown_is_unchanged(self):
-        with tempfile.TemporaryDirectory() as directory:
-            state_path = Path(directory) / 'state.json'
-            log_path = Path(directory) / 'log.md'
-            log_path.write_text('same markdown', encoding='utf-8')
-            state_path.write_text(json.dumps({'history': [], 'metadata': 1}), encoding='utf-8')
-            with patch.object(tracker, 'STATE_FILE', state_path), patch.object(tracker, 'LOG_FILE', log_path):
-                tracker.save_state_and_log({'history': [], 'metadata': 2}, 'same markdown')
-            self.assertEqual(json.loads(state_path.read_text())['metadata'], 2)
+from fourd import tracker
+from fourd.damacai import IncompleteDraw, parse_result
+from fourd.data import SLOTS, read_csv
 
 
-if __name__ == '__main__':
-    unittest.main()
+def myt(text: str) -> datetime:
+    return datetime.fromisoformat(text + '+08:00')
 
-class SameDayResolutionTests(unittest.TestCase):
-    def test_same_day_pending_is_not_queried_before_draw_start(self):
-        from datetime import datetime
-        now=datetime.fromisoformat('2026-11-04T17:30:00+08:00')
-        pending={'for_date':'20261104','picks':['1234'],'random_control':['5678']}
-        state={'pending':pending.copy(),'history':[]}
-        corpus=pd.DataFrame([dict(slots(),DrawDate=pd.Timestamp('2026-11-01'),Source='damacai')])
-        with patch.object(tracker,'datetime',wraps=datetime) as clock, \
-             patch.object(tracker,'load_state',return_value=state), \
-             patch.object(tracker,'load_corpus',return_value=corpus), \
-             patch.object(tracker,'fetch_recent_draws',return_value={}), \
-             patch.object(tracker,'fetch_single_draw',return_value=slots()) as fetch, \
-             patch.object(tracker,'render_log',return_value='dry-run'):
-            clock.now.return_value=now
-            tracker.main(['--dry-run'])
-        self.assertEqual(state['pending'],pending)
-        self.assertEqual(state['history'],[])
-        fetch.assert_not_called()
+
+@pytest.mark.parametrize('now, target', [
+    ('2026-11-21T17:59', '20261121'),  # Saturday before the 18:00 deadline
+    ('2026-11-21T18:00', '20261122'),  # deadline passed: Sunday
+    ('2026-11-22T21:30', '20261125'),  # Sunday evening: Wednesday
+    ('2026-11-23T00:30', '20261125'),  # Monday just after midnight
+    ('2026-11-24T12:00', '20261125'),  # Tuesday (special draws are not targeted)
+    ('2026-11-25T09:00', '20261125'),
+])
+def test_next_target(now, target):
+    assert tracker.next_target(myt(now)) == target
+
+
+def test_next_target_converts_from_utc():
+    # 10:30 UTC is 18:30 in Kuala Lumpur, after Saturday's deadline.
+    assert tracker.next_target(datetime.fromisoformat('2026-11-21T10:30+00:00')) == '20261122'
+
+
+def draw_row(date: str, numbers: list[str]) -> dict:
+    return {'DrawDate': date, **dict(zip(SLOTS, numbers))}
+
+
+def test_score_counts_every_matching_slot():
+    numbers = [f'{i:04d}' for i in range(100, 123)]
+    numbers[5] = numbers[20] = '0042'  # same suffix on a Special and a Consolation prize
+    draw = pd.Series(draw_row('20261121', numbers))
+    hits = tracker.score(['0042', '0100', '9999'], draw)
+    assert hits == [{'number': '0100', 'prize': '1st'},
+                    {'number': '0042', 'prize': 'Special'},
+                    {'number': '0042', 'prize': 'Consolation'}]
+
+
+def test_parse_result_requires_all_23_prizes():
+    data = {'drawDate': '21/11/2026', 'p1': '0001', 'p2': '0002', 'p3': '0003',
+            'starterList': [f'{i:04d}' for i in range(10)],
+            'consolidateList': [f'{i:04d}' for i in range(10, 20)]}
+    assert parse_result(data, '20261121')['1stPrizeNo'] == '0001'
+    with pytest.raises(IncompleteDraw):
+        parse_result({**data, 'consolidateList': ['----'] * 10}, '20261121')
+    with pytest.raises(IncompleteDraw):
+        parse_result(data, '20261122')  # endpoint served a different draw
+
+
+class FakeClient:
+    def __init__(self, draws: dict[str, list[str]], fail: bool = False):
+        self.draws, self.fail = draws, fail
+
+    def draw_dates(self):
+        if self.fail:
+            raise requests.ConnectionError('offline')
+        return sorted(self.draws)
+
+    def draw(self, date):
+        return dict(zip(SLOTS, self.draws[date]))
+
+
+def numbers(start: int) -> list[str]:
+    return [f'{(start + i) % 10_000:04d}' for i in range(23)]
+
+
+@pytest.fixture
+def workspace(tmp_path, monkeypatch):
+    history = {f'202611{d:02d}': numbers(d * 100) for d in (1, 4, 7, 8, 11)}
+    pd.DataFrame([draw_row(d, n) for d, n in history.items()]).to_csv(tmp_path / 'r.csv', index=False)
+    (tmp_path / 'p.json').write_text('[]')
+    monkeypatch.setattr(tracker, 'CSV', tmp_path / 'r.csv')
+    monkeypatch.setattr(tracker, 'LEDGER', tmp_path / 'p.json')
+    monkeypatch.setattr(tracker, 'LOG', tmp_path / 'log.md')
+    return tmp_path, history, numbers
+
+
+def test_full_cycle(workspace):
+    path, history, numbers = workspace
+
+    assert tracker.main([], now=myt('2026-11-12T09:00'), client=FakeClient(history)) == 0
+    ledger = json.loads((path / 'p.json').read_text())
+    assert [e['target'] for e in ledger] == ['20261114']
+    entry = ledger[0]
+    assert entry['trained_through'] == '20261111' and entry['training_draws'] == 5
+    assert len(set(entry['picks'])) == 10 and entry['status'] == 'pending'
+
+    # The draw happens; it contains one of our picks twice.
+    result = numbers(5000)
+    result[0] = result[22] = entry['picks'][0]
+    official = {**history, '20261114': result}
+    tracker.main([], now=myt('2026-11-14T21:30'), client=FakeClient(official))
+
+    ledger = json.loads((path / 'p.json').read_text())
+    scored = ledger[0]
+    assert scored['status'] == 'verified'
+    assert [h['prize'] for h in scored['hits']] == ['1st', 'Consolation']
+    assert ledger[1]['target'] == '20261115' and ledger[1]['trained_through'] == '20261114'
+    assert '20261114' in set(read_csv(path / 'r.csv')['DrawDate'])
+    log = (path / 'log.md').read_text()
+    assert '## Next: Sun 15 Nov 2026' in log and '| Model picks | 1 | 1 |' in log
+
+    # Running again changes nothing.
+    before = (path / 'p.json').read_text()
+    tracker.main([], now=myt('2026-11-14T22:00'), client=FakeClient(official))
+    assert (path / 'p.json').read_text() == before
+
+
+def test_published_picks_never_change(workspace):
+    path, history, _ = workspace
+    tracker.main([], now=myt('2026-11-12T09:00'), client=FakeClient(history))
+    first = json.loads((path / 'p.json').read_text())[0]['picks']
+    more = {**history, '20261112': [f'{i:04d}' for i in range(23)]}  # e.g. a special draw
+    tracker.main([], now=myt('2026-11-13T09:00'), client=FakeClient(more))
+    ledger = json.loads((path / 'p.json').read_text())
+    assert len(ledger) == 1 and ledger[0]['picks'] == first
+
+
+def test_cancelled_draw_is_marked(workspace):
+    path, history, numbers = workspace
+    tracker.main([], now=myt('2026-11-12T09:00'), client=FakeClient(history))
+    later = {**history, '20261115': numbers(7000)}  # 14 Nov never happened
+    tracker.main([], now=myt('2026-11-15T21:30'), client=FakeClient(later))
+    ledger = json.loads((path / 'p.json').read_text())
+    assert ledger[0]['status'] == 'no draw'
+
+
+def test_network_failure_still_predicts_and_reports(workspace):
+    path, history, _ = workspace
+    code = tracker.main([], now=myt('2026-11-12T09:00'), client=FakeClient(history, fail=True))
+    assert code == 1
+    assert json.loads((path / 'p.json').read_text())[0]['target'] == '20261114'
+
+
+def test_dry_run_writes_nothing(workspace, capsys):
+    path, history, _ = workspace
+    tracker.main(['--dry-run'], now=myt('2026-11-12T09:00'), client=FakeClient(history))
+    assert (path / 'p.json').read_text() == '[]' and not (path / 'log.md').exists()
+    assert '# Prediction log' in capsys.readouterr().out
+
+
+def test_bundled_ledger_matches_results():
+    """Every scored entry in the real ledger agrees with the real results."""
+    ledger = json.loads(tracker.LEDGER.read_text())
+    results = read_csv(tracker.CSV).set_index('DrawDate')
+    for entry in ledger:
+        assert len(set(entry['picks'])) == 10 and len(set(entry['control'])) == 10
+        if entry['status'] == 'verified':
+            draw = results.loc[entry['target']]
+            assert entry['hits'] == tracker.score(entry['picks'], draw)
+            assert entry['control_hits'] == tracker.score(entry['control'], draw)

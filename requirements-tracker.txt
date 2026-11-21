@@ -1,6 +1,0 @@
-pandas>=2.0
--c constraints-py312.txt
-numpy>=1.24
-statsmodels>=0.14
-requests>=2.31
-pyyaml>=6.0

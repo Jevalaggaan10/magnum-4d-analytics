@@ -1,36 +1,7 @@
-# --- Python ---
 __pycache__/
 *.py[cod]
-*.egg-info/
 .venv/
-.venv*/
-venv/
-env/
 .pytest_cache/
-.mypy_cache/
-.ruff_cache/
-.coverage
-.coverage.*
-htmlcov/
-coverage.xml
-
-# --- Streamlit runtime ---
 .streamlit/secrets.toml
-data_cache/
-
-# --- Logs ---
-*.log
-
-# --- Editors / OS ---
-.vscode/
-.idea/
 .DS_Store
-Thumbs.db
-
-# --- Local secrets ---
 .env
-
-# Disposable offline vectors; keep live probability_artifacts/ tracked.
-experiments/**/*.npz
-# CI smoke runs are regenerated, not research evidence.
-experiments/ci-smoke/
