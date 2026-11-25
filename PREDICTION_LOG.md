@@ -14,6 +14,12 @@ Picks (frequency, trained on 3,674 draws through Sun 22 Nov 2026): `4169`, `7405
 
 Random control: `0155`, `5161`, `7416`, `9187`, `4013`, `0605`, `8538`, `6499`, `2974`, `7860`
 
+## Next: Sat 28 Nov 2026
+
+Picks (frequency, trained on 3,674 draws through Sun 22 Nov 2026): `4169`, `7405`, `5452`, `8895`, `0329`, `0419`, `1660`, `2017`, `2057`, `8131`
+
+Random control: `7551`, `1876`, `1563`, `0234`, `6453`, `6394`, `5896`, `8985`, `0931`, `3814`
+
 ## Tally
 
 | Set | Draws | Draws with a hit | Rate | Expected hit draws | p-value |
