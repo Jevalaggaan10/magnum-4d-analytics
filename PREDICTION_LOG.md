@@ -8,18 +8,18 @@ A number scores when it matches any of the 23 prizes.
 By chance alone a set of ten hits at least once in 2.27% of draws
 (about 1 in 44). This file is rewritten by `python -m fourd.tracker`.
 
-## Next: Sat 28 Nov 2026
+## Next: Sun 29 Nov 2026
 
-Picks (frequency, trained on 3,674 draws through Sun 22 Nov 2026): `4169`, `7405`, `5452`, `8895`, `0329`, `0419`, `1660`, `2017`, `2057`, `8131`
+Picks (frequency, trained on 3,676 draws through Sat 28 Nov 2026): `4169`, `7405`, `5452`, `8895`, `0329`, `0419`, `1660`, `2017`, `2057`, `8131`
 
-Random control: `7551`, `1876`, `1563`, `0234`, `6453`, `6394`, `5896`, `8985`, `0931`, `3814`
+Random control: `0383`, `6961`, `4841`, `2574`, `0739`, `6468`, `5018`, `2605`, `3183`, `0436`
 
 ## Tally
 
 | Set | Draws | Draws with a hit | Rate | Expected hit draws | p-value |
 |---|--:|--:|--:|--:|--:|
-| Model picks | 9 | 1 | 11.1% | 0.20 | 0.19 |
-| Random control | 9 | 0 | 0.0% | 0.20 | 1.00 |
+| Model picks | 10 | 1 | 10.0% | 0.23 | 0.21 |
+| Random control | 10 | 0 | 0.0% | 0.23 | 1.00 |
 
 Expected rate 2.27%. The p-value tests slot hits against chance (two-sided).
 
@@ -27,6 +27,7 @@ Expected rate 2.27%. The p-value tests slot hits against chance (two-sided).
 
 | Draw | Method | 1st / 2nd / 3rd | Model hits | Control hits |
 |---|---|---|---|---|
+| Sat 28 Nov 2026 | frequency | 9934 / 9675 / 2140 | – | – |
 | Wed 25 Nov 2026 | frequency | 1631 / 4068 / 7087 | – | – |
 | Sun 22 Nov 2026 | frequency | 8012 / 9381 / 9818 | – | – |
 | Sat 14 Nov 2026 | uniform | 0899 / 0514 / 0010 | – | – |
