@@ -14,6 +14,12 @@ Picks (frequency, trained on 3,678 draws through Wed 02 Dec 2026): `4169`, `7405
 
 Random control: `0236`, `6682`, `0371`, `0310`, `6445`, `7255`, `9288`, `3021`, `1736`, `8589`
 
+## Next: Sun 06 Dec 2026
+
+Picks (frequency, trained on 3,678 draws through Wed 02 Dec 2026): `4169`, `7405`, `5452`, `8895`, `0329`, `0419`, `1660`, `2017`, `2057`, `8131`
+
+Random control: `9742`, `1141`, `4443`, `5210`, `8921`, `5705`, `6358`, `4017`, `0383`, `7442`
+
 ## Tally
 
 | Set | Draws | Draws with a hit | Rate | Expected hit draws | p-value |
