@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from fourd import backtest, lenses, payouts, randomness
+from fourd import backtest, jackpot, lenses, payouts, randomness
 from fourd.data import History, load, normalize
 
 
@@ -14,7 +14,7 @@ def synthetic(draws: int, seed: int = 0, start: str = '2010-01-01') -> History:
 
 @pytest.mark.parametrize('raw, expected', [
     ('0007', '0007'), ('7', '0007'), ('7.0', '0007'), (' 1234 ', '1234'),
-    ('', None), (None, None), ('12345', None), ('12a4', None), ('-1', None), (True, None),
+    ('', None), (None, None), ('12345', None), ('12a4', None), ('-1', None), (True, None), ('²', None), ('١٢٣٤', None),
 ])
 def test_normalize(raw, expected):
     assert normalize(raw) == expected
@@ -97,6 +97,49 @@ def test_randomness_tests_pass_fair_data_and_flag_biased_data():
     assert by_name['Digits uniform in every slot and position'].p_value < 1e-6
 
 
+def test_largest_edge_sees_a_biased_drum():
+    fair = synthetic(2000, seed=1)
+    biased = synthetic(2000, seed=1)
+    biased.codes[:, :5] = biased.codes[:, :5] // 10 * 10 + 7
+    assert 1 < randomness.largest_edge(fair) < 1.25 < randomness.largest_edge(biased)
+
+
 def test_expected_return():
+    assert max(payouts.RETURNS.values()) < 1
     assert payouts.expected_return() == pytest.approx(0.64)
     assert payouts.simulate(draws=100, players=10).shape == (10, 100)
+
+
+def test_hit_chance():
+    assert backtest.hit_chance(10) == pytest.approx(0.02275, abs=1e-5)
+    assert backtest.hit_chance(0) == 0 and backtest.hit_chance(10_000) == 1
+
+
+def test_evidence_stays_low_by_chance_and_grows_with_a_real_edge():
+    assert backtest.evidence(0, 0) == pytest.approx(1)
+    assert backtest.evidence(0, 20) < 1
+    assert backtest.evidence(30, 300) > 20  # chance expects 6.9
+    # Under chance, few long runs may ever cross 20 even when checked every 10 draws.
+    rng = np.random.default_rng(0)
+    hits = rng.binomial(10 * backtest.SLOTS, backtest.P_SLOT, (400, 100)).cumsum(1)
+    crossed = [any(backtest.evidence(h, 10 * (i + 1)) > 20 for i, h in enumerate(run)) for run in hits]
+    assert np.mean(crossed) < 0.05
+
+
+def jackpot_draw(amount1, won1='0', message1=''):
+    return {'1+3DJackpot1': amount1, '1+3DJackpotWinning1': won1, 'oneplusthreedjackpot1msg': message1}
+
+
+def test_jackpot_return():
+    assert jackpot.expected_return(5e6, 1e5, 2.5e6) < jackpot.expected_return(25e6, 1e5, 2.5e6) < 1
+    # A crowd adds to the jackpot but splits it further.
+    assert jackpot.expected_return(28e6, 1e5, 2.5e6) > jackpot.expected_return(28e6, 1e5, 60e6)
+
+
+def test_jackpot_carry_over_and_sales():
+    message = 'The 1+3D Jackpot 1 amount of RM43,531.20 has been won on HSSB204 in Selangor.'
+    before = jackpot_draw('8,836,813.90', '2', message)
+    after = jackpot_draw('9,603,675.50')
+    assert jackpot.carried(before, 1) == pytest.approx(8_793_282.70)
+    assert jackpot.sales(before, after) == pytest.approx(810_392.80 / 0.3025)
+    assert jackpot.carried(jackpot_draw('11,472,776.70', '1', message), 1) == 2e6

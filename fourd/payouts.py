@@ -11,6 +11,16 @@ import numpy as np
 BIG = [2500, 1000, 500] + [180] * 10 + [60] * 10  # per slot, in SLOTS order
 
 
+# Average payout per RM1 for Da Ma Cai's other fixed-prize bets.
+RETURNS = {
+    '3D, first prize only (A)': 660 / 1000,
+    '1+3D Small (A)': (3500 + 2000 + 1000) / 10_000,
+    'Super 1+3D': 6500 / 10_000,
+    '1+3D Big (ABC)': sum(BIG) / 10_000,
+    '3D, top three (ABC)': (250 + 210 + 150) / 1000,
+}
+
+
 def expected_return() -> float:
     """Average payout per RM1 Big bet on any single number."""
     return sum(BIG) / 10_000

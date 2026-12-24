@@ -20,7 +20,14 @@ from .lenses import LENSES, N, random_picks, top
 PICKS = 10
 SLOTS = 23
 P_SLOT = PICKS / N
-P_DRAW = 1 - (1 - P_SLOT) ** SLOTS  # chance a 10-number set hits at least once
+
+
+def hit_chance(numbers: int) -> float:
+    """Chance that at least one of this many different numbers wins a prize."""
+    return 1 - (1 - numbers / N) ** SLOTS
+
+
+P_DRAW = hit_chance(PICKS)
 
 
 @dataclass
@@ -59,6 +66,18 @@ def run(history: History, start: str = '2018-01-01', lenses=None) -> pd.DataFram
 def summarize(results: pd.DataFrame) -> list[Score]:
     return [Score(name, len(col), int((col > 0).sum()), int(col.sum()))
             for name, col in results.items()]
+
+
+def evidence(slot_hits: int, draws: int) -> float:
+    """How much better the hits fit an edge (1.25 to 3 times chance) than no edge.
+
+    This can be checked after every draw: if picks are no better than chance,
+    the probability of it ever reaching 20 is at most 1 in 20. A p-value
+    recomputed after each draw has no such guarantee.
+    """
+    misses = draws * SLOTS - slot_hits
+    return float(np.mean([lift ** slot_hits * ((1 - lift * P_SLOT) / (1 - P_SLOT)) ** misses
+                          for lift in (1.25, 1.5, 2.0, 3.0)]))
 
 
 def draws_needed(lift: float, alpha: float = 0.05, power: float = 0.8) -> int:

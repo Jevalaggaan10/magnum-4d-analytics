@@ -7,7 +7,7 @@ Each run:
      seeded random numbers as a control, and
   4. rewrites PREDICTION_LOG.md.
 
-Picks come from the frequency lens trained on every draw before the target.
+Picks come from the digits lens trained on every draw before the target.
 The commit time on GitHub shows each prediction was made before its draw.
 
     python -m fourd.tracker              # normal run
@@ -25,11 +25,9 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 import requests
-from scipy import stats
 
 from . import lenses
-from .backtest import P_DRAW, P_SLOT
-from .backtest import SLOTS as N_SLOTS
+from .backtest import P_DRAW, evidence
 from .damacai import Damacai, IncompleteDraw
 from .data import DATA_DIR, ROOT, SLOTS, prize_label, read_csv, to_history, write_csv
 
@@ -40,7 +38,7 @@ LOG = ROOT / 'PREDICTION_LOG.md'
 MYT = ZoneInfo('Asia/Kuala_Lumpur')
 DRAW_DAYS = {2, 5, 6}   # Wednesday, Saturday, Sunday; draws start 19:00
 DEADLINE = time(18, 0)  # publish at least an hour before the draw
-METHOD = 'frequency'
+METHOD = 'digits'
 
 
 def next_target(now: datetime) -> str:
@@ -53,11 +51,15 @@ def next_target(now: datetime) -> str:
     raise AssertionError('unreachable: a draw day occurs every week')
 
 
-def sync(results: pd.DataFrame, client: Damacai) -> tuple[pd.DataFrame, list[str], list[str]]:
-    """Add official results missing locally. Returns (results, added, official dates)."""
+def sync(results: pd.DataFrame, client: Damacai) -> tuple[pd.DataFrame, list[str], list[str], list[str]]:
+    """Add official results missing locally.
+
+    Returns (results, added, failed, official dates). A date that cannot be
+    downloaded is reported and skipped so it does not block the others.
+    """
     official = client.draw_dates()
     have = set(results['DrawDate'])
-    rows, added = [], []
+    rows, added, failed = [], [], []
     for date in official:
         if date in have:
             continue
@@ -66,10 +68,13 @@ def sync(results: pd.DataFrame, client: Damacai) -> tuple[pd.DataFrame, list[str
             added.append(date)
         except IncompleteDraw as error:
             print(f'skipped {error}', file=sys.stderr)
+        except requests.RequestException as error:
+            print(f'skipped {date}: {error}', file=sys.stderr)
+            failed.append(date)
     if rows:
         results = pd.concat([results, pd.DataFrame(rows)], ignore_index=True)
         results = results.sort_values('DrawDate').reset_index(drop=True)
-    return results, added, official
+    return results, added, failed, official
 
 
 def score(picks: list[str], draw: pd.Series) -> list[dict]:
@@ -131,9 +136,8 @@ def _tally_row(label: str, entries: list[dict], key: str) -> str:
         return f'| {label} | 0 | – | – | – | – |'
     hit_draws = sum(1 for e in entries if e[key])
     slot_hits = sum(len(e[key]) for e in entries)
-    p = stats.binomtest(slot_hits, draws * N_SLOTS, P_SLOT).pvalue
     return (f'| {label} | {draws} | {hit_draws} | {hit_draws / draws:.1%} | '
-            f'{P_DRAW * draws:.2f} | {p:.2f} |')
+            f'{P_DRAW * draws:.2f} | {evidence(slot_hits, draws):.2f} |')
 
 
 def render_log(ledger: list[dict], results: pd.DataFrame) -> str:
@@ -159,11 +163,13 @@ def render_log(ledger: list[dict], results: pd.DataFrame) -> str:
                   + ', '.join(f'`{n}`' for n in entry['picks']), '',
                   'Random control: ' + ', '.join(f'`{n}`' for n in entry['control']), '']
     lines += ['## Tally', '',
-              '| Set | Draws | Draws with a hit | Rate | Expected hit draws | p-value |',
+              '| Set | Draws | Draws with a hit | Rate | Expected hit draws | Evidence |',
               '|---|--:|--:|--:|--:|--:|',
-              _tally_row('Model picks', verified, 'hits'),
+              *(_tally_row(f'Model: {m}', [e for e in verified if e['method'] == m], 'hits')
+                for m in dict.fromkeys([METHOD, *(e['method'] for e in reversed(verified))])),
               _tally_row('Random control', verified, 'control_hits'), '',
-              f'Expected rate {P_DRAW:.2%}. The p-value tests slot hits against chance (two-sided).',
+              f'Expected rate {P_DRAW:.2%}. Evidence near or below 1 means no sign of an edge; above 20 would',
+              'be worth a look. `uniform` was a placeholder that always published 0000 to 0009.',
               '', '## Results', '',
               '| Draw | Method | 1st / 2nd / 3rd | Model hits | Control hits |',
               '|---|---|---|---|---|']
@@ -190,14 +196,14 @@ def main(argv: list[str] | None = None, now: datetime | None = None,
 
     results = read_csv(CSV)
     ledger = json.loads(LEDGER.read_text())
-    official, failed = [], False
+    official, failed = [], []
     if not args.offline:
         try:
-            results, added, official = sync(results, client or Damacai())
+            results, added, failed, official = sync(results, client or Damacai())
             print(f"downloaded: {', '.join(added) or 'nothing new'}")
         except requests.RequestException as error:
             print(f'download failed: {error}', file=sys.stderr)
-            failed = True
+            failed = ['all']
 
     for target in verify(ledger, results, official):
         print(f'scored {target}')

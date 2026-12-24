@@ -10,7 +10,7 @@ import pandas as pd
 import streamlit as st
 
 from fourd import backtest, lenses, payouts, randomness
-from fourd.data import OPERATORS, SLOTS, load, prize_label, read_csv
+from fourd.data import OPERATORS, SLOTS, load, normalize, prize_label, read_csv
 from fourd.tracker import LEDGER
 
 st.set_page_config(page_title='4D Analytics', layout='wide')
@@ -28,7 +28,7 @@ def randomness_table(operator):
                          for r in randomness.run_all(history)])
 
 
-@st.cache_data(show_spinner='Running the backtest (about ten seconds)...')
+@st.cache_data(show_spinner='Running the backtest (a few seconds)...')
 def backtest_table(operator, start):
     history, _ = history_for(operator)
     scores = backtest.summarize(backtest.run(history, start))
@@ -62,8 +62,8 @@ with draws_tab:
     st.caption(f'Each bar would be {len(valid) / 10:,.0f} if every digit came up exactly equally often.')
 
 with number_tab:
-    number = st.text_input('Four-digit number', '1234', max_chars=4).strip()
-    if number.isdigit():
+    number = normalize(st.text_input('Four-digit number', '1234', max_chars=4))
+    if number:
         code = int(number)
         rows, cols = np.nonzero(history.codes == code)
         expected = (history.codes >= 0).sum() / 10_000

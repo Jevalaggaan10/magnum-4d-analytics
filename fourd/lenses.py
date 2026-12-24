@@ -40,12 +40,16 @@ def overdue(codes: np.ndarray) -> np.ndarray:
     rows = np.repeat(np.arange(len(codes)), codes.shape[1])
     flat = codes.ravel()
     last = np.full(N, -1)
-    np.maximum.at(last, flat[flat >= 0], rows[flat >= 0])
+    last[flat[flat >= 0]] = rows[flat >= 0]  # rows ascend, so the latest one stays
     return np.where(last < 0, len(codes) + 1, len(codes) - last).astype(float)
 
 
 def digits(codes: np.ndarray) -> np.ndarray:
-    """Product of how often each digit appears in each of the four positions."""
+    """Product of how often each digit appears in each of the four positions.
+
+    Da Ma Cai draws each position from its own drum of ten balls, so this is
+    the only kind of lasting bias the machine could have.
+    """
     values = _valid(codes)
     score = np.zeros(N)
     for k in range(4):
@@ -65,8 +69,9 @@ LENSES = {
 
 def top(scores: np.ndarray, k: int = 10) -> list[int]:
     """Highest `k` scores; ties go to the lower number so results are stable."""
-    order = np.lexsort((CODES, -scores))
-    return order[:k].tolist()
+    cutoff = np.partition(scores, -k)[-k]
+    best = np.flatnonzero(scores >= cutoff)
+    return best[np.argsort(-scores[best], kind='stable')][:k].tolist()
 
 
 def random_picks(seed: int, k: int = 10) -> list[int]:

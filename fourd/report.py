@@ -10,7 +10,7 @@ import argparse
 
 from . import backtest, randomness
 from .data import load
-from .payouts import expected_return
+from .payouts import RETURNS
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -27,6 +27,8 @@ def main(argv: list[str] | None = None) -> None:
     for r in randomness.run_all(history):
         print(f'  {r.name:<56} p = {r.p_value:.3f}   {r.detail}')
 
+    print(f'  Largest edge the drums could still hide: {randomness.largest_edge(history):.2f} x chance')
+
     results = backtest.run(history, args.start)
     print(f'\nBacktest: {len(results):,} draws from {results.index[0]:%d %b %Y}, '
           f'10 picks, all 23 prizes. Chance: {backtest.P_DRAW:.2%} of draws hit.')
@@ -38,7 +40,13 @@ def main(argv: list[str] | None = None) -> None:
         n = backtest.draws_needed(lift)
         print(f'  +{lift:.0%} hit rate: {n:>7,} draws, about {n / 156:.0f} years')
 
-    print(f'\nA RM1 Big bet returns RM{expected_return():.2f} on average.')
+    print('\nChance of at least one prize')
+    for k in (1, 10, 100, 300):
+        print(f'  {k:>4} numbers: {backtest.hit_chance(k):6.2%}')
+
+    print('\nAverage return per RM1')
+    for name, value in RETURNS.items():
+        print(f'  {name:<26} RM{value:.2f}')
 
 
 if __name__ == '__main__':

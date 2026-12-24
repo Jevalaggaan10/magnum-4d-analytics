@@ -54,6 +54,15 @@ def test_parse_result_requires_all_23_prizes():
         parse_result({**data, 'consolidateList': ['----'] * 10}, '20261121')
     with pytest.raises(IncompleteDraw):
         parse_result(data, '20261122')  # endpoint served a different draw
+    with pytest.raises(IncompleteDraw):
+        parse_result({**data, 'starterList': ['0001'] * 12}, '20261121')
+
+
+def test_parse_result_orders_keyed_prizes_numerically():
+    data = {'p1': '1', 'p2': '2', 'p3': '3',
+            'starterList': {str(i): i for i in range(1, 11)}, 'consolidateList': ['9'] * 10}
+    draw = parse_result(data, '20261121')
+    assert [draw[f'SpecialNo{i}'] for i in range(1, 11)] == [f'{i:04d}' for i in range(1, 11)]
 
 
 class FakeClient:
@@ -107,7 +116,7 @@ def test_full_cycle(workspace):
     assert ledger[1]['target'] == '20261115' and ledger[1]['trained_through'] == '20261114'
     assert '20261114' in set(read_csv(path / 'r.csv')['DrawDate'])
     log = (path / 'log.md').read_text()
-    assert '## Next: Sun 15 Nov 2026' in log and '| Model picks | 1 | 1 |' in log
+    assert '## Next: Sun 15 Nov 2026' in log and '| Model: digits | 1 | 1 |' in log
 
     # Running again changes nothing.
     before = (path / 'p.json').read_text()
@@ -139,6 +148,21 @@ def test_network_failure_still_predicts_and_reports(workspace):
     code = tracker.main([], now=myt('2026-11-12T09:00'), client=FakeClient(history, fail=True))
     assert code == 1
     assert json.loads((path / 'p.json').read_text())[0]['target'] == '20261114'
+
+
+def test_one_bad_date_does_not_block_the_rest(workspace):
+    path, history, numbers = workspace
+
+    class OneBadDate(FakeClient):
+        def draw(self, date):
+            if date == '20261112':
+                raise requests.HTTPError('404')
+            return super().draw(date)
+
+    client = OneBadDate({**history, '20261112': numbers(1), '20261114': numbers(2)})
+    assert tracker.main([], now=myt('2026-11-14T21:30'), client=client) == 1
+    dates = set(read_csv(path / 'r.csv')['DrawDate'])
+    assert '20261114' in dates and '20261112' not in dates
 
 
 def test_dry_run_writes_nothing(workspace, capsys):

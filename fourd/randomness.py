@@ -86,3 +86,21 @@ def run_all(history: History) -> list[Result]:
     codes = _complete(history)
     return [number_uniformity(codes), digit_uniformity(codes), repeats(codes),
             ljung_box(codes), drift(history)]
+
+
+def largest_edge(history: History, samples: int = 300, seed: int = 0) -> float:
+    """Most that a perfect picker could gain from biased drums, as a multiple of chance.
+
+    Every number is made of one ball from each drum. This takes drum biases as
+    large as the data still allows (95th percentile), assumes they are known
+    exactly, and returns how often the ten best numbers would then win.
+    """
+    rng = np.random.default_rng(seed)
+    d = _digits(_complete(history))
+    counts = [np.bincount(d[..., k].ravel(), minlength=10) for k in range(4)]
+    best = []
+    for _ in range(samples):
+        drums = [rng.dirichlet(c + 1) * 10 for c in counts]
+        lift = np.einsum('a,b,c,d->abcd', *drums).ravel()
+        best.append(np.partition(lift, -10)[-10:].mean())
+    return float(np.quantile(best, 0.95))

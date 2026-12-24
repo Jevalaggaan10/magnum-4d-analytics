@@ -44,7 +44,7 @@ def normalize(value) -> str | None:
     if value is None or isinstance(value, bool):
         return None
     text = str(value).strip()
-    if not re.fullmatch(r'\d{1,4}(\.0+)?', text):
+    if not re.fullmatch(r'[0-9]{1,4}(\.0+)?', text):
         return None
     return text.split('.')[0].zfill(4)
 
