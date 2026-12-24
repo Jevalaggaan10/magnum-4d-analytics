@@ -7,7 +7,8 @@ Each run:
      seeded random numbers as a control, and
   4. rewrites PREDICTION_LOG.md.
 
-Picks come from the digits lens trained on every draw before the target.
+It learns from every result: the lenses are recomputed with the new draw, and
+the picks come from the lens with the most close matches since LEARN_FROM.
 The commit time on GitHub shows each prediction was made before its draw.
 
     python -m fourd.tracker              # normal run
@@ -27,7 +28,8 @@ import pandas as pd
 import requests
 
 from . import lenses
-from .backtest import P_DRAW, evidence
+from .backtest import CLOSE, CLOSE_PER_DRAW, P_DRAW, evidence
+from .backtest import run as walk_forward
 from .damacai import Damacai, IncompleteDraw
 from .data import DATA_DIR, ROOT, SLOTS, prize_label, read_csv, to_history, write_csv
 
@@ -38,7 +40,7 @@ LOG = ROOT / 'PREDICTION_LOG.md'
 MYT = ZoneInfo('Asia/Kuala_Lumpur')
 DRAW_DAYS = {2, 5, 6}   # Wednesday, Saturday, Sunday; draws start 19:00
 DEADLINE = time(18, 0)  # publish at least an hour before the draw
-METHOD = 'digits'
+LEARN_FROM = '2018-01-01'
 
 
 def next_target(now: datetime) -> str:
@@ -84,6 +86,20 @@ def score(picks: list[str], draw: pd.Series) -> list[dict]:
             for slot in SLOTS if draw[slot] in chosen]
 
 
+def compare(picks: list[str], draw: pd.Series) -> list[dict]:
+    """For each pick, the winning number with the most digits in the right place."""
+    rows = []
+    for pick in picks:
+        matched, slot = max(((sum(a == b for a, b in zip(pick, draw[s])), s) for s in SLOTS),
+                            key=lambda pair: pair[0])
+        rows.append({'pick': pick, 'closest': draw[slot], 'prize': prize_label(slot), 'digits': matched})
+    return rows
+
+
+def close_count(picks: list[str], draw: pd.Series) -> int:
+    return sum(sum(a == b for a, b in zip(pick, draw[s])) >= CLOSE for pick in picks for s in SLOTS)
+
+
 def verify(ledger: list[dict], results: pd.DataFrame, official: list[str]) -> list[str]:
     by_date = results.set_index('DrawDate')
     done = []
@@ -107,11 +123,14 @@ def predict(ledger: list[dict], results: pd.DataFrame, now: datetime) -> dict | 
     if any(entry['target'] == target for entry in ledger):
         return None
     history = to_history(results).before(pd.Timestamp(target))
-    picks = lenses.top(lenses.LENSES[METHOD](history.codes))
+    learned = walk_forward(history, LEARN_FROM).attrs['close']
+    method = max(learned, key=learned.get)
+    picks = lenses.top(lenses.LENSES[method](history.codes))
     entry = {
         'target': target,
         'made_at': now.astimezone(UTC).isoformat(timespec='seconds'),
-        'method': METHOD,
+        'method': method,
+        'close_matches': learned,
         'trained_through': history.dates[-1].strftime('%Y%m%d'),
         'training_draws': len(history),
         'picks': [lenses.fmt(c) for c in picks],
@@ -130,14 +149,27 @@ def _hits(hits: list[dict]) -> str:
     return ', '.join(f"**{h['number']}** ({h['prize']})" for h in hits) or '–'
 
 
-def _tally_row(label: str, entries: list[dict], key: str) -> str:
+def _tally_row(label: str, entries: list[dict], key: str, by_date: pd.DataFrame) -> str:
     draws = len(entries)
     if not draws:
-        return f'| {label} | 0 | – | – | – | – |'
+        return f'| {label} | 0 | – | – | – | – | – | – |'
     hit_draws = sum(1 for e in entries if e[key])
     slot_hits = sum(len(e[key]) for e in entries)
+    picks = 'picks' if key == 'hits' else 'control'
+    close = sum(close_count(e[picks], by_date.loc[e['target']]) for e in entries)
     return (f'| {label} | {draws} | {hit_draws} | {hit_draws / draws:.1%} | '
-            f'{P_DRAW * draws:.2f} | {evidence(slot_hits, draws):.2f} |')
+            f'{P_DRAW * draws:.2f} | {close} | {CLOSE_PER_DRAW * draws:.0f} | '
+            f'{evidence(slot_hits, draws):.2f} |')
+
+
+def _comparison(entry: dict, draw: pd.Series) -> list[str]:
+    """One draw's picks next to its winning numbers."""
+    rows = compare(entry['picks'], draw)
+    best = max(r['digits'] for r in rows)
+    return ['<details>', f"<summary>{_date(entry['target'])}: best match {best} of 4 digits</summary>", '',
+            '| Pick | Closest winning number | Prize | Digits in place |', '|---|---|---|--:|',
+            *(f"| {r['pick']} | {r['closest']} | {r['prize']} | {r['digits']} |" for r in rows), '',
+            'All winning numbers: ' + ' '.join(draw[s] for s in SLOTS), '', '</details>', '']
 
 
 def render_log(ledger: list[dict], results: pd.DataFrame) -> str:
@@ -162,12 +194,17 @@ def render_log(ledger: list[dict], results: pd.DataFrame) -> str:
                   f"through {_date(entry['trained_through'])}): "
                   + ', '.join(f'`{n}`' for n in entry['picks']), '',
                   'Random control: ' + ', '.join(f'`{n}`' for n in entry['control']), '']
+        if learned := entry.get('close_matches'):
+            lines += ['Close matches per method since 2018, most first: '
+                      + ', '.join(f'{m} {n:,}' for m, n in sorted(learned.items(), key=lambda p: -p[1]))
+                      + '. The leader makes the picks.', '']
     lines += ['## Tally', '',
-              '| Set | Draws | Draws with a hit | Rate | Expected hit draws | Evidence |',
-              '|---|--:|--:|--:|--:|--:|',
-              *(_tally_row(f'Model: {m}', [e for e in verified if e['method'] == m], 'hits')
-                for m in dict.fromkeys([METHOD, *(e['method'] for e in reversed(verified))])),
-              _tally_row('Random control', verified, 'control_hits'), '',
+              '| Set | Draws | Draws with a hit | Rate | Expected hit draws | Close matches | Expected close | Evidence |',
+              '|---|--:|--:|--:|--:|--:|--:|--:|',
+              *(_tally_row(f'Model: {m}', [e for e in verified if e['method'] == m], 'hits', by_date)
+                for m in dict.fromkeys(e['method'] for e in reversed(verified))),
+              _tally_row('Random control', verified, 'control_hits', by_date), '',
+              'A close match has at least three of the four digits in the right place.',
               f'Expected rate {P_DRAW:.2%}. Evidence near or below 1 means no sign of an edge; above 20 would',
               'be worth a look. `uniform` was a placeholder that always published 0000 to 0009.',
               '', '## Results', '',
@@ -183,7 +220,12 @@ def render_log(ledger: list[dict], results: pd.DataFrame) -> str:
         top3 = ' / '.join(draw[s] for s in SLOTS[:3])
         lines.append(f"| {_date(entry['target'])} | {entry['method']} | {top3} | "
                      f"{_hits(entry['hits'])} | {_hits(entry['control_hits'])} |")
-    return '\n'.join(lines) + '\n'
+    lines += ['', '## Predicted vs actual', '',
+              'Each pick next to the winning number it came closest to. Matching two digits is normal:',
+              'every pick is compared with 23 numbers.', '']
+    for entry in sorted(verified, key=lambda e: e['target'], reverse=True):
+        lines += _comparison(entry, by_date.loc[entry['target']])
+    return '\n'.join(lines).rstrip() + '\n'
 
 
 def main(argv: list[str] | None = None, now: datetime | None = None,

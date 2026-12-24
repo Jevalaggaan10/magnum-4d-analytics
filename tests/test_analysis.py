@@ -83,6 +83,22 @@ def test_backtest_hit_rate_matches_chance_on_random_data():
         assert score.p_value > 0.001
 
 
+def test_close_matches():
+    draw = np.array([1234, 1235, 9999, -1])
+    assert backtest.close_matches([1234, 5678], draw) == 2  # 1234 itself and 1235
+
+
+def test_learning_picker_finds_a_planted_pattern():
+    history = synthetic(600, seed=4)
+    rng = np.random.default_rng(4)
+    for t in range(50, 600):
+        history.codes[t, :8] = rng.choice(history.codes[t - 40:t].ravel(), 8)  # numbers keep coming back
+    results = backtest.run(history, '2000-01-01')
+    close = results.attrs['close']
+    assert max(close, key=close.get) in ('recent', 'frequency')
+    assert results['learning'].sum() > 3 * results['random'].sum()
+
+
 def test_power_calculation_grows_as_lift_shrinks():
     assert backtest.draws_needed(0.1) > backtest.draws_needed(0.5) > backtest.draws_needed(1.0)
 

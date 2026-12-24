@@ -11,7 +11,7 @@ import streamlit as st
 
 from fourd import backtest, lenses, payouts, randomness
 from fourd.data import OPERATORS, SLOTS, load, normalize, prize_label, read_csv
-from fourd.tracker import LEDGER
+from fourd.tracker import LEDGER, compare
 
 st.set_page_config(page_title='4D Analytics', layout='wide')
 
@@ -100,6 +100,14 @@ with ledger_tab:
         'Control hits': ', '.join(h['number'] for h in e.get('control_hits', [])),
     } for e in reversed(ledger)]), hide_index=True, width='stretch')
     st.caption('Published before each Da Ma Cai draw by the scheduled GitHub Action. See PREDICTION_LOG.md.')
+    st.subheader('Predicted vs actual')
+    verified = {e['target']: e for e in reversed(ledger) if e['status'] == 'verified'}
+    if target := st.selectbox('Draw', list(verified)):
+        draw = history_for('damacai')[1].set_index('DrawDate').loc[target]
+        st.dataframe(pd.DataFrame(compare(verified[target]['picks'], draw)).rename(columns={
+            'pick': 'Pick', 'closest': 'Closest winning number', 'prize': 'Prize',
+            'digits': 'Digits in place'}), hide_index=True)
+        st.write('All winning numbers: ' + ' '.join(draw[s] for s in SLOTS))
 
 with odds_tab:
     st.metric('Average return on a RM1 Big bet', f'RM{payouts.expected_return():.2f}')

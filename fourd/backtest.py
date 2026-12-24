@@ -15,7 +15,7 @@ import pandas as pd
 from scipy import stats
 
 from .data import History
-from .lenses import LENSES, N, random_picks, top
+from .lenses import DIGITS, LENSES, N, random_picks, top
 
 PICKS = 10
 SLOTS = 23
@@ -28,6 +28,14 @@ def hit_chance(numbers: int) -> float:
 
 
 P_DRAW = hit_chance(PICKS)
+CLOSE = 3  # digits in the right place that make a close match
+CLOSE_PER_DRAW = PICKS * SLOTS * 37 / N  # expected by chance
+
+
+def close_matches(picks: list[int], draw: np.ndarray) -> int:
+    """Pick and prize pairs with at least three digits in the right place."""
+    drawn = DIGITS[draw[draw >= 0]]
+    return int(((DIGITS[picks][:, None] == drawn[None]).sum(-1) >= CLOSE).sum())
 
 
 @dataclass
@@ -48,19 +56,30 @@ class Score:
 
 
 def run(history: History, start: str = '2018-01-01', lenses=None) -> pd.DataFrame:
-    """Per-target slot hits for each lens plus a random control."""
+    """Per-target slot hits for each lens, a learning picker and a random control.
+
+    The learning picker uses whichever lens has had the most close matches so
+    far. They are about 37 times as common as full hits, so it learns faster.
+    The final counts are in `results.attrs['close']`.
+    """
     lenses = lenses or LENSES
     first = int(history.dates.searchsorted(pd.Timestamp(start)))
-    rows = []
+    rows, close = [], dict.fromkeys(lenses, 0)
     for i in range(max(first, 1), len(history)):
         past, target = history.codes[:i], history.codes[i]
         date = history.dates[i]
         row = {'date': date}
-        for name, lens in lenses.items():
-            row[name] = int(np.isin(target, top(lens(past), PICKS)).sum())
+        picks = {name: top(lens(past), PICKS) for name, lens in lenses.items()}
+        for name in lenses:
+            row[name] = int(np.isin(target, picks[name]).sum())
+        row['learning'] = row[max(close, key=close.get)]
+        for name in lenses:
+            close[name] += close_matches(picks[name], target)
         row['random'] = int(np.isin(target, random_picks(int(date.strftime('%Y%m%d')))).sum())
         rows.append(row)
-    return pd.DataFrame(rows).set_index('date')
+    results = pd.DataFrame(rows).set_index('date')
+    results.attrs['close'] = close
+    return results
 
 
 def summarize(results: pd.DataFrame) -> list[Score]:

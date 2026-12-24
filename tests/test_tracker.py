@@ -45,6 +45,16 @@ def test_score_counts_every_matching_slot():
                     {'number': '0042', 'prize': 'Consolation'}]
 
 
+def test_compare_finds_the_closest_winning_number():
+    numbers = [f'{i:04d}' for i in range(100, 123)]
+    numbers[2] = '9875'
+    draw = pd.Series(draw_row('20261121', numbers))
+    assert tracker.compare(['9876', '0100'], draw) == [
+        {'pick': '9876', 'closest': '9875', 'prize': '3rd', 'digits': 3},
+        {'pick': '0100', 'closest': '0100', 'prize': '1st', 'digits': 4}]
+    assert tracker.close_count(['9876'], draw) == 1
+
+
 def test_parse_result_requires_all_23_prizes():
     data = {'drawDate': '21/11/2026', 'p1': '0001', 'p2': '0002', 'p3': '0003',
             'starterList': [f'{i:04d}' for i in range(10)],
@@ -116,7 +126,8 @@ def test_full_cycle(workspace):
     assert ledger[1]['target'] == '20261115' and ledger[1]['trained_through'] == '20261114'
     assert '20261114' in set(read_csv(path / 'r.csv')['DrawDate'])
     log = (path / 'log.md').read_text()
-    assert '## Next: Sun 15 Nov 2026' in log and '| Model: digits | 1 | 1 |' in log
+    assert '## Next: Sun 15 Nov 2026' in log and f"| Model: {scored['method']} | 1 | 1 |" in log
+    assert '## Predicted vs actual' in log and 'best match 4 of 4 digits' in log
 
     # Running again changes nothing.
     before = (path / 'p.json').read_text()

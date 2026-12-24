@@ -11,7 +11,7 @@ python -m fourd.report       # fairness tests, backtest and odds
 python -m fourd.jackpot      # average return on the 1+3D Jackpot right now
 ```
 
-Live picks and results: [PREDICTION_LOG.md](PREDICTION_LOG.md)
+Live picks, and predicted vs actual for every draw: [PREDICTION_LOG.md](PREDICTION_LOG.md)
 
 ## Results
 
@@ -26,6 +26,7 @@ using only earlier draws.
 | Cold | 33 | 2.33% |
 | Overdue | 32 | 2.26% |
 | All-time frequency | 27 | 1.91% |
+| Learning (uses whichever has come closest so far) | 23 | 1.62% |
 | *Expected by chance* | *32* | *2.27%* |
 
 Other searches, none of which found anything:
@@ -37,9 +38,13 @@ Other searches, none of which found anything:
 | Boosted trees on 14 features (AUC, 0.5 = guessing) | 0.500 | 0.513, 3% of prizes |
 | Transformer on the digit sequence (information per digit, 0 = guessing) | −0.0005 | +0.0085, 5% of numbers |
 
-The live picks use digit frequency by position. Da Ma Cai draws each digit from
-its own drum of ten balls, so an uneven drum is the only lasting bias the
-machine could have. After 3,687 draws, the largest such bias the data still
+The live picks use the learning method. After every draw it recounts how often
+each method got at least three of the four digits right, and the leader makes
+the next picks. It finds a planted pattern in the tests; the real draws have
+given it nothing to learn from.
+
+Da Ma Cai draws each digit from its own drum of ten balls, so an uneven drum is
+the only lasting bias the machine could have. After 3,687 draws, the largest such bias the data still
 allows would make the best ten numbers win 1.12 times as often as chance.
 
 ## Odds
