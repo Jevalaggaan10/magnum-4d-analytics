@@ -748,6 +748,52 @@
    "1606",
    "6199"
   ],
+  "status": "verified",
+  "hits": [
+   {
+    "number": "8895",
+    "prize": "Consolation"
+   }
+  ],
+  "control_hits": []
+ },
+ {
+  "target": "20261227",
+  "made_at": "2026-12-26T18:04:10+00:00",
+  "method": "recent",
+  "close_matches": {
+   "frequency": 1228,
+   "cold": 1199,
+   "recent": 1247,
+   "overdue": 1175,
+   "digits": 1234
+  },
+  "trained_through": "20261226",
+  "training_draws": 3688,
+  "picks": [
+   "2016",
+   "0035",
+   "0270",
+   "0466",
+   "0514",
+   "0756",
+   "1240",
+   "1349",
+   "1460",
+   "1710"
+  ],
+  "control": [
+   "2039",
+   "1132",
+   "9502",
+   "6021",
+   "1958",
+   "3661",
+   "4582",
+   "6731",
+   "4126",
+   "1541"
+  ],
   "status": "pending"
  }
 ]
