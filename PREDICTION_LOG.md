@@ -8,23 +8,23 @@ A number scores when it matches any of the 23 prizes.
 By chance alone a set of ten hits at least once in 2.27% of draws
 (about 1 in 44). This file is rewritten by `python -m fourd.tracker`.
 
-## Next: Wed 30 Dec 2026
+## Next: Sat 02 Jan 2027
 
-Picks (recent, trained on 3,689 draws through Sun 27 Dec 2026): `2016`, `0035`, `0466`, `0514`, `0756`, `1142`, `1240`, `1349`, `1460`, `1710`
+Picks (recent, trained on 3,691 draws through Wed 30 Dec 2026): `2016`, `0035`, `0466`, `0514`, `0579`, `0756`, `1142`, `1240`, `1349`, `1460`
 
-Random control: `3141`, `9284`, `9155`, `4087`, `2694`, `7490`, `9000`, `3182`, `8908`, `1738`
+Random control: `3799`, `0861`, `2417`, `1609`, `5748`, `8903`, `9987`, `8142`, `4764`, `5179`
 
-Close matches per method since 2018, most first: recent 1,248, digits 1,234, frequency 1,228, cold 1,199, overdue 1,175. The leader makes the picks.
+Close matches per method since 2018, most first: recent 1,249, digits 1,235, frequency 1,231, cold 1,203, overdue 1,180. The leader makes the picks.
 
 ## Tally
 
 | Set | Draws | Draws with a hit | Rate | Expected hit draws | Close matches | Expected close | Evidence |
 |---|--:|--:|--:|--:|--:|--:|--:|
-| Model: recent | 1 | 0 | 0.0% | 0.02 | 1 | 1 | 0.98 |
+| Model: recent | 2 | 0 | 0.0% | 0.05 | 1 | 2 | 0.96 |
 | Model: frequency | 15 | 1 | 6.7% | 0.34 | 10 | 13 | 1.33 |
 | Model: uniform | 4 | 1 | 25.0% | 0.09 | 13 | 3 | 1.75 |
 | Model: consensus | 3 | 0 | 0.0% | 0.07 | 1 | 3 | 0.94 |
-| Random control | 23 | 0 | 0.0% | 0.52 | 21 | 20 | 0.64 |
+| Random control | 24 | 0 | 0.0% | 0.55 | 22 | 20 | 0.63 |
 
 A close match has at least three of the four digits in the right place.
 Expected rate 2.27%. Evidence near or below 1 means no sign of an edge; above 20 would
@@ -34,6 +34,7 @@ be worth a look. `uniform` was a placeholder that always published 0000 to 0009.
 
 | Draw | Method | 1st / 2nd / 3rd | Model hits | Control hits |
 |---|---|---|---|---|
+| Wed 30 Dec 2026 | recent | 2246 / 4803 / 4772 | – | – |
 | Sun 27 Dec 2026 | recent | 2783 / 3195 / 5231 | – | – |
 | Sat 26 Dec 2026 | frequency | 1790 / 6957 / 7002 | **8895** (Consolation) | – |
 | Wed 23 Dec 2026 | frequency | 7268 / 1687 / 9028 | – | – |
@@ -62,6 +63,26 @@ be worth a look. `uniform` was a placeholder that always published 0000 to 0009.
 
 Each pick next to the winning number it came closest to. Matching two digits is normal:
 every pick is compared with 23 numbers.
+
+<details>
+<summary>Wed 30 Dec 2026: best match 2 of 4 digits</summary>
+
+| Pick | Closest winning number | Prize | Digits in place |
+|---|---|---|--:|
+| 2016 | 2246 | 1st | 2 |
+| 0035 | 0097 | Consolation | 2 |
+| 0466 | 0860 | Special | 2 |
+| 0514 | 4814 | Consolation | 2 |
+| 0756 | 2246 | 1st | 1 |
+| 1142 | 6122 | Consolation | 2 |
+| 1240 | 2246 | 1st | 2 |
+| 1349 | 1338 | Special | 2 |
+| 1460 | 0860 | Special | 2 |
+| 1710 | 4772 | 3rd | 1 |
+
+All winning numbers: 2246 4803 4772 4012 9396 6582 6495 2153 6048 1338 9198 4251 0860 0309 0097 6212 6122 2047 7070 4814 6573 0933 1972
+
+</details>
 
 <details>
 <summary>Sun 27 Dec 2026: best match 3 of 4 digits</summary>
